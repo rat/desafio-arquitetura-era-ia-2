@@ -67,18 +67,21 @@ def ask(body: AskRequest,
 
 def answer_question(tenant_id: str, employee_id: str | None, question: str) -> tuple[dict, str]:
     """Devolve a resposta e de onde ela veio."""
-    cached = cache.get_exact(question)
-    if cached is not None:
-        return cached, "exact_cache"
+    # Uma pergunta pessoal não lê nem grava cache: a resposta só vale para quem perguntou, e só agora.
+    personal = hr.is_personal(question)
+    scope = cache.scope(tenant_id)
+    if not personal:
+        cached = cache.get_exact(scope, question)
+        if cached is not None:
+            return cached, "exact_cache"
 
     embedding = llm.embed([question])[0]
-    cached = cache.get_semantic(embedding)
-    if cached is not None:
-        return cached, "semantic_cache"
+    if not personal:
+        cached = cache.get_semantic(scope, embedding)
+        if cached is not None:
+            return cached, "semantic_cache"
 
-    employee = None
-    if employee_id and hr.is_personal(question):
-        employee = hr.get_employee(tenant_id, employee_id)
+    employee = hr.get_employee(tenant_id, employee_id) if personal and employee_id else None
     chunks = retrieval.search(tenant_id, embedding)
     text = llm.chat(build_messages(tenant_id, question, chunks, employee))
     answer, cited = parse_model_output(text)
@@ -88,8 +91,10 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
                if doc_id in titles]
     response = {"answer": answer, "sources": sources}
 
-    cache.put_exact(question, response)
-    cache.put_semantic(question, embedding, response)
+    # Se a base mudou durante a geração, a resposta pode ter vindo de trechos de outra versão.
+    if not personal and cache.scope(tenant_id) == scope:
+        cache.put_exact(tenant_id, scope, question, response)
+        cache.put_semantic(tenant_id, scope, question, embedding, response)
     return response, "model"
 
 
