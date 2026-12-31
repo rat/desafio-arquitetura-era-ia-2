@@ -3,8 +3,9 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
+from opentelemetry import trace
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
@@ -85,6 +86,10 @@ def answer_question(tenant_id: str, employee_id: str | None, question: str) -> t
     chunks = retrieval.search(tenant_id, embedding)
     text = llm.chat(build_messages(tenant_id, question, chunks, employee))
     answer, cited = parse_model_output(text)
+    blocked = guard.violation(answer)
+    trace.get_current_span().set_attribute("app.guard.output_blocked", blocked is not None)
+    if blocked:
+        return {"answer": guard.BLOCKED_ANSWER, "sources": []}, "model"
 
     titles = {c["doc_id"]: c["title"] for c in chunks}
     sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
@@ -111,6 +116,10 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    # O título vai para o cabeçalho de cada trecho, então passa pela mesma política.
+    reason = guard.violation(f"{body.title}\n\n{body.content}")
+    if reason:
+        raise HTTPException(status_code=422, detail=f"documento recusado: {reason}")
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 

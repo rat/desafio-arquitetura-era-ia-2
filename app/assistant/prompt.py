@@ -77,6 +77,7 @@ def employee_block(employee: dict) -> str:
 def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: dict | None) -> list[dict]:
     """O manual, igual em toda chamada, vem primeiro: o cache do provider é por prefixo (ADR 0003).
 
+    A pergunta vai em uma linha: uma quebra permitiria forjar um bloco de contexto (ADR 0004).
     Tudo o que muda (pergunta, empresa, data e hora, contexto) fica na mensagem do usuário.
     """
     blocks = []
@@ -86,7 +87,7 @@ def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: 
         blocks.append(f"[source: {c['doc_id']}]\n{c['content']}\n")
     user = (
         "TASK: answer\n"
-        f"QUESTION: {question}\n"
+        f"QUESTION: {' '.join(question.split())}\n"
         f"EMPRESA: {config.TENANT_NAMES.get(tenant_id, tenant_id)}\n"
         f"DATA E HORA ATUAL: {datetime.now(BRT).isoformat()}\n"
         "CONTEXT:\n" + "".join(blocks)
