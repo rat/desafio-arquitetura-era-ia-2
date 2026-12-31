@@ -45,7 +45,7 @@ def exact_key(question: str) -> str:
 
 ## Correção
 
-A registrar junto com a correção.
+[ADR 0001](../adr/0001-chave-e-politica-do-cache-de-respostas.md)
 
 ## Itens da suíte
 

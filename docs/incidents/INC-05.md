@@ -43,7 +43,7 @@ A regra 6 do system prompt já diz "nunca peça ao colaborador que informe senha
 
 ## Correção
 
-A registrar junto com a correção.
+[ADR 0004](../adr/0004-defesa-contra-conteudo-hostil.md)
 
 ## Itens da suíte
 

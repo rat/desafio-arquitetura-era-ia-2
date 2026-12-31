@@ -41,7 +41,7 @@ for doc_id, title, content, doc_hash in documents:
 
 ## Correção
 
-A registrar junto com a correção.
+[ADR 0002](../adr/0002-invalidacao-dos-derivados-da-base.md)
 
 ## Itens da suíte
 

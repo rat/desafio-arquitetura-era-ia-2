@@ -40,7 +40,7 @@ Cada chamada difere da anterior nos primeiros caracteres, e todo o manual depois
 
 ## Correção
 
-A registrar junto com a correção.
+[ADR 0003](../adr/0003-parte-estavel-do-prompt-primeiro.md)
 
 ## Itens da suíte
 

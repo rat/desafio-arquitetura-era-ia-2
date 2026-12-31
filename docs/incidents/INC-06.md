@@ -36,7 +36,7 @@ span.set_attribute("app.answer", answer)
 
 ## Correção
 
-A registrar junto com a correção.
+[ADR 0005](../adr/0005-politica-de-telemetria.md)
 
 ## Itens da suíte
 

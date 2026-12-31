@@ -42,7 +42,7 @@ A leitura tem o mesmo problema: os caches são consultados (`main.py:61` a `main
 
 ## Correção
 
-A registrar junto com a correção.
+[ADR 0001](../adr/0001-chave-e-politica-do-cache-de-respostas.md)
 
 ## Itens da suíte
 
