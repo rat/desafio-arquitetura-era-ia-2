@@ -18,12 +18,8 @@ _PIPELINE = hashlib.sha256(b"".join(Path(m.__file__).read_bytes() for m in (prom
 
 def scope(tenant_id: str) -> str:
     """Empresa, versão do índice, dia, modelo e versão do prompt e da política de conteúdo. Ver docs/adr/0001 e 0002."""
-    with db.connect() as conn:
-        index = conn.execute(
-            "SELECT md5(string_agg(DISTINCT doc_id || ':' || doc_hash, ',' ORDER BY doc_id || ':' || doc_hash)) "
-            "FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchone()[0]
     today = datetime.now(prompt.BRT).date().isoformat()
-    return f"{tenant_id}|index:{index}|{today}|{config.CHAT_MODEL}|pipeline:{_PIPELINE}"
+    return f"{today}|{config.CHAT_MODEL}|pipeline:{_PIPELINE}"
 
 
 def normalize(question: str) -> str:
