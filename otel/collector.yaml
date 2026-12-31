@@ -1,0 +1,41 @@
+# O único caminho entre a aplicação e o Jaeger, e a última barreira contra dado pessoal.
+# A aplicação decide o que capturar (APP_ENV); a redação daqui vale em qualquer ambiente e
+# também para o que alguém capturar por engano.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  transform/redact_pii:
+    # Se a redação falhar, o lote é descartado: perder um trace é melhor do que exportá-lo sem redação.
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements: &redact
+          # CPF, com ou sem pontuação. Sem \b: nas mensagens em JSON, um "\n" escapado encosta no número.
+          - 'replace_all_patterns(attributes, "value", "\\d{3}[. ]?\\d{3}[. ]?\\d{3}[- ]?\\d{2}", "[CPF]")'
+          # Valor logo depois do rótulo, em qualquer faixa: "Salário: R$ 950,00", "\"salary\": \"R$ ...\"".
+          - 'replace_all_patterns(attributes, "value", "(?i)(sal[áa]rio|salary)(\\W{1,10})(R\\$\\s*)?\\d[\\d.,]*", "$${1}$${2}[SALARIO]")'
+          # Valor de quatro dígitos ou mais sem rótulo. Os benefícios da base ficam abaixo disso e continuam legíveis.
+          - 'replace_all_patterns(attributes, "value", "\\d{1,3}(\\.\\d{3})+,\\d{2}", "[VALOR]")'
+      - context: span
+        statements: *redact
+      - context: spanevent
+        statements: *redact
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [transform/redact_pii, batch]
+      exporters: [otlp/jaeger]
