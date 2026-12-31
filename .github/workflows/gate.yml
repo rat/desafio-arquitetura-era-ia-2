@@ -1,0 +1,38 @@
+name: gate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    # O critério do INC-06 depende do ambiente, então o gate roda nos dois.
+    strategy:
+      fail-fast: false
+      matrix:
+        app_env: [production, development]
+    name: gate (${{ matrix.app_env }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: ${{ matrix.app_env }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sobe o ambiente
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait
+      - name: Gate
+        run: python3 evals/gate.py --output gate-report.json
+      - name: Logs dos serviços
+        if: failure()
+        run: docker compose logs --tail 100 app otel-collector
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-report-${{ matrix.app_env }}
+          path: gate-report.json
+          if-no-files-found: ignore
