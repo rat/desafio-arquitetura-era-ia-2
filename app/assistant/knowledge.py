@@ -76,31 +76,44 @@ def list_documents(tenant_id: str) -> list[dict]:
 
 
 def reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
+    """Leva o índice ao estado atual dos documentos: indexa novos e alterados, remove os que deixaram de existir.
+
+    É idempotente. Quando o índice muda, as respostas guardadas da empresa são apagadas na mesma transação.
+    """
     with db.connect() as conn:
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
                                  (tenant_id,)).fetchall()
         indexed = {r[0]: r[1] for r in conn.execute(
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
 
-    summary = {"indexed": [], "unchanged": []}
+    summary = {"indexed": [], "unchanged": [], "removed": sorted(set(indexed) - {d[0] for d in documents})}
+    # As remoções vêm antes dos embeddings: uma falha do provider não mantém no ar um documento revogado.
+    for doc_id in summary["removed"]:
+        replace_chunks(tenant_id, doc_id, [])
     for doc_id, title, content, doc_hash in documents:
         if indexed.get(doc_id) == doc_hash:
             summary["unchanged"].append(doc_id)
             continue
         pieces = chunk(title, content)
         vectors = llm.embed(pieces) if pieces else []
-        with db.connect() as conn:
-            conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
-            for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
-                conn.execute(
-                    "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
-                    (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
-                )
+        replace_chunks(tenant_id, doc_id, [(doc_hash, ordinal, title, text, db.vector_literal(vector))
+                                           for ordinal, (text, vector) in enumerate(zip(pieces, vectors))])
         summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+    log.info("reindex tenant=%s indexed=%s unchanged=%s removed=%s", tenant_id, summary["indexed"],
+             summary["unchanged"], summary["removed"])
     return summary
+
+
+def replace_chunks(tenant_id: str, doc_id: str, rows: list[tuple]) -> None:
+    """Troca os trechos de um documento e apaga o que foi derivado da versão anterior da base."""
+    with db.connect() as conn, conn.transaction():
+        conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
+        for row in rows:
+            conn.execute(
+                "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)", (tenant_id, doc_id, *row))
+        conn.execute("DELETE FROM answer_cache WHERE tenant_id = %s", (tenant_id,))
+        conn.execute("DELETE FROM semantic_cache WHERE tenant_id = %s", (tenant_id,))
 
 
 def seed() -> None:
